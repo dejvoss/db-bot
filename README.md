@@ -1,44 +1,53 @@
 # db-bot
 
-A demo of a Telegram bot that answers questions about a database in plain
-language. You ask "how many orders last week", the bot turns that into a
-read-only SQL query, runs it against the database, and replies with the
-result.
+A Telegram bot that answers questions about a database in plain language. You
+ask "how many listings this week", the bot turns that into a read-only SQL
+query, runs it, and replies with the answer.
 
-This repository is a sanitised demo. It ships with a tiny SQLite database of
-fake orders and a stub translator, so you can run it end to end without any
-real data, keys or client schema. The part that turns a question into SQL is
-left as a stub you plug your own model into.
+The real bot runs in **n8n** (`workflow.n8n.json`): a message comes in, a model
+turns it into SQL, a guard checks the SQL, Postgres runs it, and a second model
+writes the reply. This repository is a sanitised version with a neutral example
+schema, so it has no keys, credentials or private data in it. A small Python
+file (`db_bot.py`) shows the same guard in a form you can run on your machine.
 
-## Why the guard matters
-
-The point worth copying here is the guard around the query. A bot that writes
-SQL from free text must never run whatever it produces. In `db_bot.py` the
-query is checked before it runs: it has to be a single `SELECT`, with no
-`INSERT`, `UPDATE`, `DELETE`, `DROP`, no second statement and no comment. If a
-query fails the check, the bot refuses it instead of running it.
+## The flow
 
 ```mermaid
 flowchart LR
-    A[Question in Telegram] --> B[Translate to SQL]
-    B --> C{Read-only SELECT?}
-    C -- no --> D[Refuse]
-    C -- yes --> E[Run on the database]
-    E --> F[Reply with the result]
+    A[Question in Telegram] --> B[Model: question to SQL]
+    B --> C{Guard: read-only SELECT?}
+    C -- no --> D[Reply: refused]
+    C -- yes --> E[Run on Postgres]
+    E --> F[Model: write the reply]
+    F --> G[Send to Telegram]
 ```
 
-## Run the demo
+## Why the guard matters
+
+A bot that writes SQL from free text must never run whatever it produces. In
+both the n8n workflow (the **Walidacja SQL** node) and `db_bot.py` the query is
+checked before it runs: it has to be a single `SELECT` or `WITH ... SELECT`,
+with no second statement, no comment and no write keyword. Anything else is
+refused. In the n8n version the query is also wrapped in a `LIMIT`, and the
+Postgres connection should be a read-only user.
+
+## Try the Python demo
 
 ```bash
 pip install -r requirements.txt
-python seed.py          # creates demo.db with fake orders
-python db_bot.py --demo "how many orders"   # runs one question, no Telegram needed
+python seed.py                               # creates demo.db with fake listings
+python db_bot.py --demo "how many listings"  # one question, no Telegram needed
+python db_bot.py --demo "top matches"
 ```
 
-The `--demo` flag runs a single question against the demo database and prints
-the result, so you can see the guard and the query without setting up a bot
-token. To run it as a real Telegram bot, set `TELEGRAM_TOKEN` and run
-`python db_bot.py`.
+To run it as a real Telegram bot, set `TELEGRAM_TOKEN` and run `python db_bot.py`.
+
+## Import the n8n workflow
+
+In n8n, open **Workflows > Import from File** and choose `workflow.n8n.json`.
+Then set your own credentials on the Telegram, OpenAI and Postgres nodes, point
+the database at your own read-only connection, and set your Telegram chat ID in
+the **Tylko ja?** (only me) node so the bot answers only you.
 
 ## License
 
@@ -46,5 +55,5 @@ MIT. See LICENSE.
 
 ---
 
-Built by Dawid Osiecki. I build bots and automations with Python and AI.
+Built by Dawid Osiecki. I build bots and automations with n8n, Python and AI.
 More at https://deos.work

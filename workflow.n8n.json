@@ -1,0 +1,360 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -4848,
+        -464
+      ],
+      "id": "c6444a85-272b-4d4a-8260-98f18860f6dd",
+      "name": "Telegram Trigger",
+      "webhookId": ""
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "01a1b2c3-0000-4000-8000-000000000101",
+              "leftValue": "={{ String($json.message?.chat?.id) }}",
+              "rightValue": "YOUR_TELEGRAM_CHAT_ID",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "01a1b2c3-0000-4000-8000-000000000102",
+              "leftValue": "={{ $json.message?.text }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -4624,
+        -464
+      ],
+      "id": "56f48516-95e6-432d-b830-e92922129fc6",
+      "name": "Tylko ja?"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.message.text }}",
+        "messages": {
+          "messageValues": [
+            {
+              "message": "You turn a user's plain-language question into ONE read-only SQL query (PostgreSQL) over a listings database.\nReturn ONLY JSON: {\"sql\": \"<query>\"}\n\nTABLE public.listings\n- slug text PK: path of the listing, link = 'https://example.com' || slug\n- title text\n- company text: who posted it\n- category text (e.g. 'Web apps', 'Graphic design', 'Social media')\n- budget text: budget as text, often 'Negotiable'\n- expires text: e.g. 'Closes in 30 days'\n- short_description text: short blurb from the list\n- full_description text: full text (may be NULL)\n- score int: match score 0-10 (may be NULL)\n- reason text: why it was scored that way\n- first_seen timestamptz: when the listing first appeared (= added)\n- last_seen timestamptz: when it was last seen on the list\n\nRULES\n- SELECT (or WITH ... SELECT) only. One query, no semicolon.\n- Always the full table name public.listings.\n- Text search: ILIKE '%term%' over title, short_description and full_description (coalesce).\n- Relative dates in the server timezone, e.g. today: first_seen >= date_trunc('day', now()); last week: first_seen >= now() - interval '7 days'.\n- For lists return title, score, reason and link ('https://example.com' || slug AS link), order by score DESC NULLS LAST, first_seen DESC, add LIMIT 20.\n- For details of one listing also return company, category and full_description.\n- 'matching' / 'good for me' = score >= 6.\n\nEXAMPLES\n\"how many new listings today?\" -> {\"sql\": \"SELECT count(*) AS n FROM public.listings WHERE first_seen >= date_trunc('day', now())\"}\n\"show web app listings from this week\" -> {\"sql\": \"SELECT title, score, reason, 'https://example.com' || slug AS link FROM public.listings WHERE first_seen >= now() - interval '7 days' AND (title ILIKE '%web app%' OR coalesce(full_description, short_description) ILIKE '%web app%') ORDER BY score DESC NULLS LAST, first_seen DESC LIMIT 20\"}"
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        -4416,
+        -464
+      ],
+      "id": "97c334fa-19b8-4c96-a3b3-990c9dab26f0",
+      "name": "Pytanie → SQL"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "id",
+          "value": "gpt-4o"
+        },
+        "options": {
+          "maxTokens": 500,
+          "responseFormat": "json_object",
+          "temperature": 0
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        -4416,
+        -272
+      ],
+      "id": "bef95638-8f39-4a3e-b876-1266bc6574aa",
+      "name": "Model SQL"
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $json.sql ?? $json.output?.sql ?? (() => { try { return JSON.parse(String($json.text).match(/\\{[\\s\\S]*\\}/)[0]).sql; } catch { return ''; } })();\nlet q = String(raw || '').trim().replace(/;+\\s*$/, '');\nconst forbidden = /\\b(insert|update|delete|drop|alter|create|truncate|grant|revoke|copy|call|do|vacuum|set|reset|lock|pg_sleep|pg_read_file|dblink)\\b/i;\nconst bare = q.replace(/'(?:[^']|'')*'/g, \"''\"); // bez literałów tekstowych\nif (!/^(select|with)\\b/i.test(bare) || bare.includes(';') || forbidden.test(bare)) {\n  throw new Error('Niedozwolone lub puste zapytanie: ' + (q || '(brak)'));\n}\nif (!/\\blimit\\s+\\d+\\s*$/i.test(q)) q = `SELECT * FROM (${q}) AS t LIMIT 50`;\nreturn [{ json: { sql: q } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -4096,
+        -464
+      ],
+      "id": "e7d0fe80-4cb8-4ae7-942f-da90bb851715",
+      "name": "Walidacja SQL",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "{{ $json.sql }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -3872,
+        -464
+      ],
+      "id": "38559a22-72be-4e0b-9e12-c13b73c42c5b",
+      "name": "Wykonaj SQL",
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "destinationFieldName": "rows",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        -3648,
+        -464
+      ],
+      "id": "ad592dcb-d7df-415b-aff2-76eb998cec34",
+      "name": "Zbierz wyniki"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Pytanie: {{ $('Telegram Trigger').first().json.message.text }}\n\nSQL: {{ $('Walidacja SQL').first().json.sql }}\n\nWyniki (JSON): {{ JSON.stringify($json.rows).slice(0, 12000) }}",
+        "messages": {
+          "messageValues": [
+            {
+              "message": "You answer the user's question from the rows returned by a query over the listings database.\n- Short and to the point, plain text, no markdown (no asterisks or hashes).\n- For lists, one listing per paragraph: \"[score/10] title\", next line the reason, next line the link.\n- If there are no rows (empty list or only empty objects), say nothing was found.\n- Do not invent data that is not in the rows."
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        -3424,
+        -464
+      ],
+      "id": "fe37d1b5-2afe-4a76-a7c6-e83821e7d151",
+      "name": "Odpowiedź"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "id",
+          "value": "gpt-4o-mini"
+        },
+        "options": {
+          "maxTokens": 1500,
+          "temperature": 0.2
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        -3424,
+        -272
+      ],
+      "id": "64dbac45-cffb-4a23-8a23-531aa93144a5",
+      "name": "Model odpowiedzi"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger').first().json.message.chat.id }}",
+        "text": "={{ (m => m.length > 4000 ? m.slice(0, 4000) + '\\n…' : m)(String($json.text ?? $json.output ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')) }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -3152,
+        -464
+      ],
+      "id": "ac756da1-4601-45d1-bcf4-bbd3fe07e1ba",
+      "name": "Wyślij odpowiedź",
+      "webhookId": ""
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger').first().json.message.chat.id }}",
+        "text": "={{ ('⚠️ Nie udało się: ' + String($json.error?.message || $json.error || 'nieznany błąd') + ($('Walidacja SQL').isExecuted ? '\\n\\nSQL: ' + ($('Walidacja SQL').first().json.sql || '') : '')).slice(0, 3500).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -3648,
+        -208
+      ],
+      "id": "9ca229de-3271-467c-8b5b-4dc2b5c62ae5",
+      "name": "Wyślij błąd",
+      "webhookId": ""
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Tylko ja?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tylko ja?": {
+      "main": [
+        [
+          {
+            "node": "Pytanie → SQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pytanie → SQL": {
+      "main": [
+        [
+          {
+            "node": "Walidacja SQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Model SQL": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Pytanie → SQL",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Walidacja SQL": {
+      "main": [
+        [
+          {
+            "node": "Wykonaj SQL",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wyślij błąd",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wykonaj SQL": {
+      "main": [
+        [
+          {
+            "node": "Zbierz wyniki",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wyślij błąd",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zbierz wyniki": {
+      "main": [
+        [
+          {
+            "node": "Odpowiedź",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Odpowiedź": {
+      "main": [
+        [
+          {
+            "node": "Wyślij odpowiedź",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Model odpowiedzi": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Odpowiedź",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "name": "db-bot (n8n)",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

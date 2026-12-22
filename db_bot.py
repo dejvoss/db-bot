@@ -1,29 +1,30 @@
-"""Telegram bot that answers questions about a database with read-only SQL.
+"""Telegram bot that answers questions about a listings database with
+read-only SQL.
 
 This is a demo. The translate() function is a stub with a few canned mappings
-instead of a model, and the database is the fake one from seed.py. The part
-worth reading is is_read_only(), the guard that refuses anything that is not a
-single SELECT.
+instead of a model, and the database is the fake one from seed.py. The real
+version runs in n8n (see workflow.n8n.json), where a model turns the question
+into SQL. The part worth reading in both is the guard: is_read_only(), which
+refuses anything that is not a single SELECT.
 """
 from __future__ import annotations
 import argparse
 import os
 import re
 import sqlite3
-import sys
 
 DB = "demo.db"
 
 # A real bot sends the question to a model and gets SQL back. For the demo we
 # map a few phrases, so it runs with no key.
 CANNED = {
-    "how many orders": "SELECT COUNT(*) AS orders FROM orders",
-    "orders last week": "SELECT COUNT(*) AS orders FROM orders "
-                        "WHERE created_at >= date('now','-7 day')",
-    "total paid": "SELECT ROUND(SUM(total),2) AS paid FROM orders "
-                  "WHERE status = 'paid'",
-    "top customers": "SELECT customer, COUNT(*) AS n FROM orders "
-                     "GROUP BY customer ORDER BY n DESC LIMIT 5",
+    "how many listings": "SELECT COUNT(*) AS listings FROM listings",
+    "listings this week": "SELECT COUNT(*) AS listings FROM listings "
+                          "WHERE first_seen >= date('now','-7 day')",
+    "top matches": "SELECT title, score FROM listings "
+                   "WHERE score >= 6 ORDER BY score DESC LIMIT 5",
+    "web app": "SELECT title, score FROM listings "
+               "WHERE category = 'Web apps' ORDER BY score DESC LIMIT 10",
 }
 
 
@@ -36,7 +37,7 @@ def translate(question: str) -> str | None:
 
 
 FORBIDDEN = re.compile(r"\b(insert|update|delete|drop|alter|create|replace|"
-                       r"attach|pragma)\b", re.I)
+                       r"truncate|grant|revoke|attach|pragma)\b", re.I)
 
 
 def is_read_only(sql: str) -> bool:
@@ -58,8 +59,7 @@ def run(sql: str) -> list[tuple]:
     con = sqlite3.connect(DB)
     try:
         con.execute("PRAGMA query_only = ON")
-        cur = con.execute(sql)
-        return cur.fetchall()
+        return con.execute(sql).fetchall()
     finally:
         con.close()
 
@@ -67,7 +67,7 @@ def run(sql: str) -> list[tuple]:
 def answer(question: str) -> str:
     sql = translate(question)
     if sql is None:
-        return "I could not turn that into a query. Try 'how many orders'."
+        return "I could not turn that into a query. Try 'how many listings'."
     if not is_read_only(sql):
         return "Refused: that query is not a read-only SELECT."
     rows = run(sql)
@@ -88,7 +88,6 @@ def main() -> int:
     if not token:
         print("Set TELEGRAM_TOKEN, or use --demo to try it without Telegram.")
         return 1
-    # Telegram wiring kept short on purpose; the demo path above is the point.
     from telegram.ext import ApplicationBuilder, MessageHandler, filters
 
     async def on_message(update, _ctx):
